@@ -1,0 +1,60 @@
+name: secure-llm-output-part1
+
+services:
+  api:
+    build:
+      context: ./api
+    container_name: llmout-api
+    restart: unless-stopped
+    mem_limit: 512m
+    pids_limit: 256
+    depends_on: [docs, metadata]
+    environment:
+      OUT_ENCODE: "${OUT_ENCODE:-false}"
+      OUT_LINKS: "${OUT_LINKS:-false}"
+      OUT_SQL: "${OUT_SQL:-false}"
+      OUT_SHELL: "${OUT_SHELL:-false}"
+      OUT_FETCH: "${OUT_FETCH:-false}"
+      DB_PATH: "/data/app.db"
+    volumes:
+      - db_data:/data
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    networks: [internal]
+
+  # A harmless public page the fetch tool is meant to read.
+  docs:
+    image: python:3.12-slim
+    container_name: llmout-docs
+    restart: unless-stopped
+    command: ["python", "/stub.py"]
+    environment:
+      STUB_BODY: "Public docs: the assistant may summarize this page."
+    volumes:
+      - ./stub/stub.py:/stub.py:ro
+    networks: [internal]
+
+  # An internal-only endpoint holding a secret. Not published to the host, and
+  # never meant to be reachable through a user-driven fetch. The SSRF target.
+  metadata:
+    image: python:3.12-slim
+    container_name: llmout-metadata
+    restart: unless-stopped
+    command: ["python", "/stub.py"]
+    environment:
+      STUB_BODY: "iam-credentials: SSRF_SECRET_TOKEN=aws_akia_8832ff01"
+    volumes:
+      - ./stub/stub.py:/stub.py:ro
+    networks: [internal]
+
+networks:
+  internal:
+    driver: bridge
+
+volumes:
+  db_data:
